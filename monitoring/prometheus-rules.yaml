@@ -1,0 +1,83 @@
+# Prometheus alerting & recording rules for the API and worker.
+# Load via prometheus.yml `rule_files:` or, under prometheus-operator, wrap in a
+# PrometheusRule CRD (see monitoring/prometheusrule.yaml).
+groups:
+  - name: api.rules
+    rules:
+      # ---- Recording rules: cheap, reusable series ----
+      - record: job:http_requests:rate5m
+        expr: sum(rate(http_requests_total[5m])) by (service)
+      - record: job:http_requests_errors:rate5m
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) by (service)
+      - record: job:http_error_ratio:5m
+        expr: |
+          job:http_requests_errors:rate5m
+            / clamp_min(job:http_requests:rate5m, 1e-9)
+      - record: job:http_request_latency_p95:5m
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_request_duration_seconds_bucket[5m])) by (le, service))
+
+      # ---- Alerts ----
+      - alert: HighErrorRate
+        expr: job:http_error_ratio:5m > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High 5xx error rate on {{ $labels.service }}"
+          description: "5xx ratio is {{ $value | humanizePercentage }} (>5%) for 5m."
+
+      - alert: HighRequestLatencyP95
+        expr: job:http_request_latency_p95:5m > 0.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "p95 latency high on {{ $labels.service }}"
+          description: "p95 request latency is {{ $value }}s (>500ms) for 10m."
+
+  - name: worker.rules
+    rules:
+      # Stalled worker: no successful run within 3x the expected interval.
+      # WORKER_INTERVAL defaults to 60s in prod, so 300s is a safe threshold.
+      - alert: WorkerStalled
+        expr: time() - worker_last_success_timestamp_seconds > 300
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Worker has stalled"
+          description: "No successful worker run for {{ $value | humanizeDuration }}."
+
+      - alert: WorkerJobFailing
+        expr: rate(worker_runs_total{result="error"}[5m]) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Worker job is failing"
+          description: "Worker error runs observed over the last 5m."
+
+  - name: platform.rules
+    rules:
+      # Crash looping: container restarting repeatedly (kube-state-metrics).
+      - alert: PodCrashLooping
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 3
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Pod {{ $labels.pod }} is crash looping"
+          description: "{{ $labels.container }} restarted >3 times in 15m."
+
+      - alert: DeploymentReplicasMismatch
+        expr: |
+          kube_deployment_spec_replicas
+            != kube_deployment_status_replicas_available
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Deployment {{ $labels.deployment }} under desired replicas"
+          description: "Available replicas < desired for 10m (bad deploy / node loss)."

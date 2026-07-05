@@ -1,0 +1,13 @@
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels:
+    app.kubernetes.io/name: api
+    app.kubernetes.io/part-of: agnos-devops-test
+spec:
+  # Keep at least one API pod during voluntary disruptions (node drain, upgrade).
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: api

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: agnos-devops-test
+    orgId: 1
+    folder: DevOps Lab
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

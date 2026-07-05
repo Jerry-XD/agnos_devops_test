@@ -1,0 +1,49 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: agnos-dev
+
+resources:
+  - namespace.yaml
+  - ../../base
+
+# Pin images to an immutable tag per environment (CI substitutes the digest).
+images:
+  - name: agnos/api
+    newTag: dev
+  - name: agnos/worker
+    newTag: dev
+
+# DEV-specific env: verbose logs, fast worker cadence for quick feedback.
+patches:
+  - target:
+      kind: ConfigMap
+      name: app-config
+    patch: |-
+      - op: replace
+        path: /data/APP_ENV
+        value: "dev"
+      - op: replace
+        path: /data/LOG_LEVEL
+        value: "debug"
+      - op: replace
+        path: /data/WORKER_INTERVAL
+        value: "15s"
+  # Keep dev cheap: single API replica, HPA capped low.
+  - target:
+      kind: Deployment
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target:
+      kind: HorizontalPodAutoscaler
+      name: api
+    patch: |-
+      - op: replace
+        path: /spec/minReplicas
+        value: 1
+      - op: replace
+        path: /spec/maxReplicas
+        value: 3

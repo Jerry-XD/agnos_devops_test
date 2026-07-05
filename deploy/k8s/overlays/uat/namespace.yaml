@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agnos-uat
+  labels:
+    app.kubernetes.io/part-of: agnos-devops-test
+    environment: uat
